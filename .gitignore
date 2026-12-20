@@ -1,0 +1,10 @@
+# Build outputs
+release/
+test-output/
+*.dll
+*.exe
+*.pdb
+# Developer/editor cache
+.vs/
+bin/
+obj/
