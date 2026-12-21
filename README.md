@@ -11,7 +11,7 @@ This is an unofficial community mod, not an official Shockfront Studios product.
 - Nuclear Option 0.35 (the v0.5.0 flight-test target); built against the local game's managed references.
 - BepInEx 5 (build checked using 5.4.23.4). No other mod is required.
 - Single-player and coordinated modded multiplayer. Host and all participating clients must install the same mod version. Do **not** join vanilla or non-consenting servers with the mod active.
-- A guest-piloted tanker cannot dispense fuel yet. Human receivers can receive from AI and host-piloted tankers. AI aircraft cannot receive fuel.
+- A guest-piloted tanker cannot dispense fuel yet (this feature is still under development). Human receivers can receive from AI and host-piloted tankers. AI aircraft cannot receive fuel.
 
 ## Install and enable
 
