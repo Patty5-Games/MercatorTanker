@@ -11,7 +11,7 @@ This is an unofficial community mod, not an official Shockfront Studios product.
 - Nuclear Option 0.35 (the v0.5.0 flight-test target); built against the local game's managed references.
 - BepInEx 5 (build checked using 5.4.23.4). No other mod is required.
 - Single-player and coordinated modded multiplayer. Host and all participating clients must install the same mod version. Do **not** join vanilla or non-consenting servers with the mod active.
-- A guest-piloted tanker cannot dispense fuel yet (this feature is still under development). Human receivers can receive from AI and host-piloted tankers. AI aircraft cannot receive fuel.
+- A guest-piloted tanker cannot dispense fuel yet ***(this feature is still under development)***. Human receivers can receive from AI and host-piloted tankers. AI aircraft cannot receive fuel.
 
 ## Install and enable
 
@@ -27,7 +27,7 @@ The preferred distribution is NOMNOM's registry, which is used by NOMM (Nuclear 
    EnableTankerGameplay = true
    ```
 
-5. Start the game again. The flag defaults to false. A client cannot authorize refueling by setting its own flag; fuel transfers and crash effects require the host's explicit consent. Leave the flag false to keep those effects disabled. Only install the plugin in coordinated modded sessions.
+5. Start the game again. The flag defaults to false. A client cannot authorize refueling by setting its own flag; fuel transfers and crash effects require the host's explicit consent. Leave the flag false to keep those effects disabled. Only install the plugin in coordinated modded sessions. ***(This is only temporary until I can work out the kinks with sync between two human players.)***
 
 Uninstall by closing the game and removing the mod's folder under BepInEx/plugins (or using NOMM). Preserve the configuration separately if desired.
 
@@ -54,7 +54,7 @@ From the repository root, replace the example paths with your own:
 .\Source\check.ps1 -GameRoot 'D:\SteamLibrary\steamapps\common\Nuclear Option' -UnityEditorData 'C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Data'
 ```
 
-The output is `release/MercatorTanker.dll`. The tests check the host-authority truth table, capture and holding envelope, reservoir accounting, eligibility, reel timing, icons, and four network payload round trips. They are not a live-flight or multiplayer integration test.
+The output is `release/MercatorTanker.dll`. The tests check the host-authority truth table, capture and holding envelope, reservoir accounting, eligibility, reel timing, icons, and four network payload round trips. They are not a live-flight or multiplayer integration test. ***(I will be cleaning this up as well in future updates... no one should have to do all that for a mod. -_-)***
 
 ## Source and credits
 
