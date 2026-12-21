@@ -17,6 +17,17 @@ class Test {
             throw new Exception("Host authority/consent");
     }
     Console.WriteLine("All four authority and host consent checks passed");
+    if(!FuelRules.HostGameplayDefault)throw new Exception("Fresh host configuration must be enabled");
+    for(int flags=0;flags<16;flags++){
+        bool server=(flags&1)!=0,enabled=(flags&2)!=0,local=(flags&4)!=0,owned=(flags&8)!=0;
+        bool expected=server && enabled && (local||owned);
+        if(FuelRules.CanProcessDonor(server,enabled,local,owned)!=expected)
+            throw new Exception("Guest/host donor authority flags "+flags);
+    }
+    foreach(float invalid in new[]{0f,-1f,float.NaN,float.PositiveInfinity,1000000f})
+        if(FuelRules.ValidRoom(invalid))throw new Exception("Invalid capacity report");
+    if(!FuelRules.ValidRoom(5))throw new Exception("Valid capacity report");
+    Console.WriteLine("16 donor authority cases (including guest donors), default and capacity checks passed");
     if(!Envelope.Inside(6,-8,.96f,8,false) || !Envelope.Inside(10,12,.91f,-13,true))throw new Exception("Inclusive bounds");
     if(Envelope.Inside(6.1f,0,1,0,false)||Envelope.Inside(0,8.1f,1,0,false)||Envelope.Inside(0,0,.95f,0,false)||Envelope.Inside(0,0,1,8.1f,false))throw new Exception("Capture bounds");
     if(Envelope.Inside(10.1f,0,1,0,true)||Envelope.Inside(0,-12.1f,1,0,true)||Envelope.Inside(0,0,.90f,0,true)||Envelope.Inside(0,0,1,-13.1f,true))throw new Exception("Hold bounds");
@@ -41,6 +52,25 @@ class Test {
     other.Downed=true;
     if(other.Impact(false,true)!=0 || other.Impact(true,false)!=0 || other.Impact(true,true)!=1.25f || other.Impact(true,true)!=0)throw new Exception("Crash");
     Console.WriteLine("Independent tanks, full depletion, partial tick, land, water, speed and one-shot crash checks passed");
+    var hostTank=new Reservoir();
+    var guestTank=new Reservoir();
+    var receiverTank=new Reservoir();
+    double guestMassDebit=0,hostFuelDelivered=0;
+    for(int i=0;i<4000;i++){
+        hostFuelDelivered+=hostTank.Take(hostTank.Offer);
+        if(i%5==4 || hostTank.Left==0){
+            float snapshot=(float)hostTank.Left;
+            guestMassDebit+=guestTank.SyncTo(snapshot);
+            if(guestTank.SyncTo(snapshot)!=0 || guestTank.SyncTo(snapshot+1)!=0)
+                throw new Exception("Repeated/stale host snapshot");
+        }
+    }
+    if(hostFuelDelivered!=20000 || guestMassDebit!=20000 || guestTank.Left!=0 || receiverTank.Left!=20000)
+        throw new Exception("Guest mirror fuel/mass accounting");
+    if(guestTank.SyncTo(float.NaN)!=0 || guestTank.SyncTo(-1)!=0 ||
+        guestTank.SyncTo(float.PositiveInfinity)!=0 || guestTank.SyncTo(20001)!=0 ||
+        guestTank.SyncTo(20000)!=0)throw new Exception("Invalid or replenishing snapshot");
+    Console.WriteLine("Host-authoritative guest reservoir mirror, duplicate/stale snapshots and mass deltas passed");
     for(int mask=0;mask<8;mask++){
         if(FuelRules.CanReceive((mask&1)!=0,(mask&2)!=0,(mask&4)!=0)!=(mask==3))throw new Exception("Pilot eligibility");
     }
@@ -72,7 +102,9 @@ class Test {
     var r=Round(new Plugin.RoomV1{id=123,space=11.5f});
     var g=Round(new Plugin.GrantV1{id=124,kg=3.75f});
     if(r.id!=123||r.space!=11.5f||g.id!=124||g.kg!=3.75f)throw new Exception("Packet");
-    Console.WriteLine("All four Mirage payload round trips passed");
+    var s=Round(new Plugin.TankV2{donor=444,remaining=19995,state=(uint)Plugin.TransferState.Flowing});
+    if(s.donor!=444||s.remaining!=19995||s.state!=(uint)Plugin.TransferState.Flowing)throw new Exception("Host tank snapshot");
+    Console.WriteLine("All five Mirage payload round trips passed");
  }
 }
 

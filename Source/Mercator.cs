@@ -12,8 +12,12 @@ using Object=UnityEngine.Object;
 namespace MercatorTanker {
 public static class FuelRules {
     public const float Length=40f, Speed=5f;
-    // Fuel transactions are permitted only by a consenting game host.
+    public const bool HostGameplayDefault=true;
+    // Only the game host authorizes and accounts for transfers.
     public static bool CanTransact(bool isServer,bool hostEnabled)=>isServer && hostEnabled;
+    public static bool CanProcessDonor(bool isServer,bool hostEnabled,bool localSim,bool ownedHuman)
+        =>CanTransact(isServer,hostEnabled) && (localSim || ownedHuman);
+    public static bool ValidRoom(float space)=>space>0 && space<1000000;
     public static bool Pump(float x,float y){
         bool body=x>=43 && x<=70 && y>=30 && y<=72;
         bool window=x>=49 && x<=64 && y>=52 && y<=65;
@@ -40,12 +44,19 @@ public sealed class Reservoir {
         Left=paid>=(float)Left?0:Left-paid;
         return paid;
     }
+    // An absolute host snapshot is idempotent and must never replenish a reservoir.
+    public float SyncTo(float remaining){
+        if(!(remaining>=0 && remaining<=MaxKg) || remaining>=Left)return 0;
+        float paid=(float)(Left-remaining);
+        Left=remaining;
+        return paid;
+    }
     public float Impact(bool land,bool fast){
         if(!Downed || !land || !fast || Left<=0)return 0;
         return Take(MaxKg);
     }
 }
-[BepInPlugin("patty5.mercator.tanker","Mercator Tanker","0.5.1")]
+[BepInPlugin("patty5.mercator.tanker","Mercator Tanker","0.5.2")]
 public partial class Plugin : BaseUnityPlugin {
     const string Key="Patty5_C75_Drogue_v1";
     static Plugin instance;
@@ -61,7 +72,7 @@ public partial class Plugin : BaseUnityPlugin {
         height=Config.Bind("Outlet","HeightAdjustment",0f,"Meters above default outlet");
         aft=Config.Bind("Outlet","AftAdjustment",0f,"Meters behind default outlet");
         instance=this;
-        hostGameplay=Config.Bind("Host","EnableTankerGameplay",false,"Host or single-player only. Set true to explicitly allow fuel transfers and tanker crash effects. Clients cannot authorize these effects.");
+        hostGameplay=Config.Bind("Host","EnableTankerGameplay",FuelRules.HostGameplayDefault,"Host or single-player only. Enabled by default; set false to disable fuel transfers and tanker crash effects. Clients cannot authorize these effects.");
         Logger.LogInfo("Host tanker gameplay configured: "+hostGameplay.Value);
         var h=new Harmony("patty5.mercator.tanker");
         h.Patch(AccessTools.Method(typeof(Encyclopedia),"AfterLoad",Type.EmptyTypes),
@@ -70,6 +81,10 @@ public partial class Plugin : BaseUnityPlugin {
             postfix:new HarmonyMethod(typeof(Plugin),nameof(Spawn)));
         h.Patch(AccessTools.Method(typeof(Aircraft),"ApplySlingLoadAttachment"),
             postfix:new HarmonyMethod(typeof(Plugin),nameof(ApplyReel)));
+        // The validated guest command calls this RPC on the server. Apply the mod's
+        // reel state there even when the server does not execute its own client RPC.
+        h.Patch(AccessTools.Method(typeof(Aircraft),"RpcSlingLoadAttachment"),
+            prefix:new HarmonyMethod(typeof(Plugin),nameof(ServerReel)));
         Wire();
         InstallTank(h);
         try { PumpHud.Install(h); } catch(Exception e){ Logger.LogError(e); }
@@ -149,16 +164,38 @@ public partial class Plugin : BaseUnityPlugin {
             if(!h.deployed)Release(h);
         }
     }
+    static void ServerReel(Aircraft __instance,Unit __0,SlingloadHook.DeployState __1){
+        if(__instance.IsServer)ApplyReel(__instance,__0,__1);
+    }
     public class Hose:Weapon {
         public Aircraft jet,contact;
         public Reservoir tank;
         public Hardpoint mountPoint;
+        public TransferState transferState=TransferState.WaitingForHost;
+        public float lastSnapshot=-10,nextSnapshot;
+        float sentBalance=-1;
+        TransferState sentState=TransferState.WaitingForHost;
         public void Debit(float amount){
             float paid=tank.Take(amount);
+            ApplyMassDebit(paid);
+        }
+        public void SyncBalance(float remaining){
+            ApplyMassDebit(tank.SyncTo(remaining));
+        }
+        void ApplyMassDebit(float paid){
             if(paid<=0)return;
-            mountPoint.ModifyMass(-paid);
+            if(mountPoint!=null)mountPoint.ModifyMass(-paid);
             var station=jet.weaponManager.currentWeaponStation;
             if(station!=null && station.WeaponInfo==reel && GameManager.IsLocalAircraft(jet))station.Updated();
+        }
+        public void PublishState(){
+            if(!jet || !jet.IsServer || jet.NetId==0)return;
+            float balance=(float)tank.Left;
+            if(Time.time<nextSnapshot && balance==sentBalance && transferState==sentState)return;
+            jet.Server.SendToAll(new TankV2{donor=jet.NetId,remaining=balance,state=(uint)transferState},true,true,Channel.Reliable);
+            sentBalance=balance;
+            sentState=transferState;
+            nextSnapshot=Time.time+1f;
         }
         public float extension;
         public bool deployed;
@@ -286,10 +323,13 @@ public partial class Plugin : BaseUnityPlugin {
         }
         return added;
     }
-    // Only human receivers can request fuel. The host simulates AI and host-piloted donors.
+    // Only human receivers can request fuel. The host accounts for all donors,
+    // including guest aircraft whose flight and hose deployment are owner-simulated.
     public struct RoomV1 {public uint id;public float space;}
     public struct GrantV1 {public uint id;public float kg;}
-    IMessageReceiver server,client;
+    public enum TransferState : uint {WaitingForHost,Disabled,Retracted,Extending,Waiting,Aligning,Paused,Flowing,Empty}
+    public struct TankV2 {public uint donor;public float remaining;public uint state;}
+    IMessageReceiver server;
     readonly Dictionary<uint,(INetworkPlayer owner,float space,float time)> reports=new Dictionary<uint,(INetworkPlayer,float,float)>();
     string status;
     float nextScan,lastCredit=-10;
@@ -299,6 +339,7 @@ public partial class Plugin : BaseUnityPlugin {
         MessagePacker.RegisterMessage<FlashV1>();
         MessagePacker.RegisterMessage<RoomV1>();
         MessagePacker.RegisterMessage<GrantV1>();
+        MessagePacker.RegisterMessage<TankV2>();
     }
     static void Codecs(){
         Writer<LinkV1>.Write=(w,v)=>{w.WriteUInt32(v.donor);w.WriteUInt32(v.receiver);};
@@ -309,6 +350,74 @@ public partial class Plugin : BaseUnityPlugin {
         Reader<RoomV1>.Read=r=>new RoomV1{id=r.ReadUInt32(),space=r.ReadSingle()};
         Writer<GrantV1>.Write=(w,v)=>{w.WriteUInt32(v.id);w.WriteSingle(v.kg);};
         Reader<GrantV1>.Read=r=>new GrantV1{id=r.ReadUInt32(),kg=r.ReadSingle()};
+        Writer<TankV2>.Write=(w,v)=>{w.WriteUInt32(v.donor);w.WriteSingle(v.remaining);w.WriteUInt32(v.state);};
+        Reader<TankV2>.Read=r=>new TankV2{donor=r.ReadUInt32(),remaining=r.ReadSingle(),state=r.ReadUInt32()};
+    }
+    static bool OwnedHuman(Aircraft a)=>Human(a) && a.Owner!=null;
+    static void AcceptRoom(INetworkPlayer sender,RoomV1 v){
+        if(instance==null || !GameplayEnabled || sender==null || !FuelRules.ValidRoom(v.space))return;
+        foreach(var p in UnitRegistry.playerLookup.Values){
+            if(!p || !p.Aircraft)continue;
+            var a=p.Aircraft;
+            if(a.NetId!=v.id || a.Owner!=sender || a.LocalSim || !Human(a))continue;
+            instance.reports[v.id]=(sender,v.space,Time.time);
+            return;
+        }
+    }
+    static void AcceptGrant(GrantV1 v){
+        if(instance!=null && v.kg>0 && v.kg<=5 && GameManager.GetLocalAircraft(out var a) &&
+            a && a.IsClientOnly && a.LocalSim && a.NetId==v.id && Air(a) && Fill(a,v.kg)>0)
+            instance.lastCredit=Time.time;
+    }
+    static void AcceptTank(TankV2 v){
+        if(!(v.remaining>=0 && v.remaining<=Reservoir.MaxKg) || v.state>(uint)TransferState.Empty)return;
+        foreach(var h in hoses){
+            if(!h || !h.jet || h.jet.IsServer || h.jet.NetId!=v.donor || !h.IsAttached())continue;
+            h.SyncBalance(v.remaining);
+            h.transferState=(TransferState)v.state;
+            h.lastSnapshot=Time.time;
+        }
+    }
+    static string DonorStatus(Hose h){
+        var s=h.jet.IsServer || Time.time-h.lastSnapshot<2.5f?h.transferState:TransferState.WaitingForHost;
+        switch(s){
+            case TransferState.Disabled:return "Host tanker gameplay disabled";
+            case TransferState.WaitingForHost:return h.deployed?"Waiting for host":null;
+            case TransferState.Extending:return "Extending hose";
+            case TransferState.Waiting:return "Ready  |  Awaiting receiver";
+            case TransferState.Aligning:return "Basket aligning";
+            case TransferState.Paused:return "Flow paused  |  Hold formation";
+            case TransferState.Flowing:return "Transferring fuel"+(h.contact?"  |  "+h.contact.unitName:"");
+            case TransferState.Empty:return "Transfer tank empty";
+            default:return null;
+        }
+    }
+    void ProcessDonor(Hose h,Aircraft me){
+        var donor=h.jet;
+        if(!FuelRules.CanProcessDonor(donor.IsServer,GameplayEnabled,donor.LocalSim,OwnedHuman(donor))){
+            Release(h);
+            h.transferState=GameplayEnabled?TransferState.WaitingForHost:TransferState.Disabled;
+            return;
+        }
+        if(donor.disabled || !h.deployed){Release(h);h.transferState=TransferState.Retracted;return;}
+        if(h.extension<1){Release(h);h.transferState=TransferState.Extending;return;}
+        float budget=h.tank.Offer;
+        if(!(budget>0)){Release(h);h.transferState=TransferState.Empty;return;}
+        if(!Track(h,me))return;
+        var target=h.contact;
+        if(target.LocalSim){
+            float added=Fill(target,budget);
+            if(added>0)h.Debit(Mathf.Min(added,budget));
+            else {Release(h);h.transferState=TransferState.Waiting;return;}
+        }else{
+            // Track checks the report's owner and age immediately before this grant.
+            float grant=Mathf.Min(budget,reports[target.NetId].space);
+            reports.Remove(target.NetId);
+            h.Debit(grant);
+            target.Owner.Send(new GrantV1{id=target.NetId,kg=grant},Channel.Reliable);
+        }
+        h.transferState=TransferState.Flowing;
+        if(target==me)status="Receiving fuel";
     }
     void Update(){
         if(Time.timeScale<=0 || Time.time<nextScan)return;
@@ -322,18 +431,10 @@ public partial class Plugin : BaseUnityPlugin {
         if(authority.IsServer && server!=authority.Server.MessageHandler){
             server=authority.Server.MessageHandler;
             reports.Clear();
-            server.RegisterHandler<RoomV1>((sender,v)=>{
-                if(GameplayEnabled && v.space>0 && v.space<1000000)reports[v.id]=(sender,v.space,Time.time);
-            },true);
+            server.RegisterHandler<RoomV1>((sender,v)=>AcceptRoom(sender,v),true);
         }
-        if(me && me.IsClientOnly && client!=me.Client.MessageHandler){
-            client=me.Client.MessageHandler;
-            client.RegisterHandler<GrantV1>((sender,v)=>{
-                if(v.kg>0 && v.kg<=5 && GameManager.GetLocalAircraft(out var a) && a && a.LocalSim && a.NetId==v.id && Air(a)){
-                    if(Fill(a,v.kg)>0)lastCredit=Time.time;
-                }
-            },true);
-        }
+        if(authority.IsServer && !GameplayEnabled)reports.Clear();
+        bool roomSent=false;
         foreach(var h in hoses){
             if(!h || !h.isActiveAndEnabled || !h.jet || !h.IsAttached())continue;
             if(h.jet.disabled || !h.deployed || h.extension<1){if(h.linked)Release(h);if(h.jet.disabled)continue;}
@@ -344,41 +445,17 @@ public partial class Plugin : BaseUnityPlugin {
                     h.loggedState=state;
                 }
             }
-            if(authority.IsServer && h.jet.IsServer && h.jet.LocalSim){
-                if(!FuelRules.CanTransact(authority.IsServer,GameplayEnabled)){
-                    Release(h);
-                    reports.Clear();
-                    if(h.jet==me)status="Host tanker gameplay disabled";
-                    continue;
-                }
-                var donor=h.jet;
-                bool pilot=donor==me;
-                
-                if(pilot)status=null;
-                if(!h.deployed)continue;
-                if(h.extension<1)continue;
-                float budget=h.tank.Offer;
-                if(!(budget>0)){Release(h);if(pilot)status="Transfer tank empty";continue;}
-                if(!Track(h,me))continue;
-                var target=h.contact;
-                if(target.LocalSim){
-                    float added=Fill(target,budget);
-                    if(added>0)h.Debit(Mathf.Min(added,budget));
-                    else {Release(h);continue;}
-                }else{
-                    float grant=Mathf.Min(budget,reports[target.NetId].space);
-                    reports.Remove(target.NetId);
-                    h.Debit(grant);
-                    target.Owner.Send(new GrantV1{id=target.NetId,kg=grant},Channel.Reliable);
-                }
-                if(pilot)status="Transferring fuel  |  "+target.unitName;
-                if(target==me)status="Receiving fuel";
+            if(authority.IsServer && h.jet.IsServer){
+                ProcessDonor(h,me);
+                h.PublishState();
+                if(h.jet==me && status==null)status=DonorStatus(h);
             }else if(h.jet==me){
-                status="Tanker requires host pilot";
+                if(status==null)status=DonorStatus(h);
             }else if(me && me.IsClientOnly && Fits(h,me,true)){
                 float room=Capacity(me)-me.GetFuelQuantity();
-                if(room>.05f)me.Client.Send(new RoomV1{id=me.NetId,space=room},Channel.Reliable);
-                status=room<=.05f?"Tanks full":Time.time-lastCredit<.7f?"Receiving fuel":h.contact==me?"Basket aligning":Fits(h,me,false)?"In position":"Close on basket";
+                if(room>.05f && !roomSent){me.Client.Send(new RoomV1{id=me.NetId,space=room},Channel.Reliable);roomSent=true;}
+                status=Time.time-h.lastSnapshot<2.5f && h.transferState==TransferState.Disabled?"Host tanker gameplay disabled":
+                    room<=.05f?"Tanks full":Time.time-lastCredit<.7f?"Receiving fuel":h.contact==me?"Basket aligning":Fits(h,me,false)?"In position":"Close on basket";
             }
         }
     }

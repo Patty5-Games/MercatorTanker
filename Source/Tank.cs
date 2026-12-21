@@ -48,6 +48,8 @@ public partial class Plugin {
     }
     static void Watch(NetworkClient __instance){
         __instance.MessageHandler.RegisterHandler<LinkV1>((sender,v)=>RemoteLink(v),true);
+        __instance.MessageHandler.RegisterHandler<GrantV1>((sender,v)=>AcceptGrant(v),true);
+        __instance.MessageHandler.RegisterHandler<TankV2>((sender,v)=>AcceptTank(v),true);
         __instance.MessageHandler.RegisterHandler<FlashV1>((sender,v)=>{
             if(v.kg>0 && v.kg<=Reservoir.MaxKg)ShowFlash(new GlobalPosition(v.x,v.y,v.z).ToLocalPosition(),v.kg);
         },true);

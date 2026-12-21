@@ -72,7 +72,7 @@ public partial class Plugin {
             var target=UnitRegistry.playerLookup.Values.Where(p=>p).Select(p=>p.Aircraft)
                 .Where(a=>Fits(h,a,false) && Available(a) && !hoses.Exists(other=>other && other!=h && other.linked && other.contact==a))
                 .OrderBy(a=>(Nose(a)-h.end).sqrMagnitude).FirstOrDefault();
-            if(!target)return false;
+            if(!target){h.transferState=TransferState.Waiting;return false;}
             h.contact=target;
             h.linked=true;
             h.gate.Begin(now);
@@ -83,13 +83,18 @@ public partial class Plugin {
         if(!Fits(h,a,true) || !Available(a)){
             if(h.gate.Lost(now) || (a.transform.position-h.end).sqrMagnitude>14400){
                 Release(h);
+                h.transferState=TransferState.Waiting;
                 if(viewer)status="Disconnected";
-            }else if(viewer)status="Flow paused  |  Hold formation";
+            }else{
+                h.transferState=TransferState.Paused;
+                if(viewer)status="Flow paused  |  Hold formation";
+            }
             return false;
         }
         h.gate.Good=now;
         if(now>=h.nextLink)SendLink(h);
         if(!h.gate.Stable(now)){
+            h.transferState=TransferState.Aligning;
             if(viewer)status="Basket aligning";
             return false;
         }
