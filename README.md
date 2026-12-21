@@ -1,33 +1,27 @@
 # Mercator Tanker
 
-**Patty5 Games** | Nuclear Option | v0.5.1 | BepInEx 5
+**Patty5 Games** | Nuclear Option | v0.5.2 | BepInEx 5
 
 Mercator Tanker converts the C-75 Mercator into an aerial-refueling platform. Equip an Aerial Refueling Pod in the dorsal mount, extend a trailing hose, and refuel friendly human-piloted aircraft using an assisted drogue connection.
 
 This is an unofficial community mod, not an official Shockfront Studios product. It is MIT-licensed; its original source is available here. Development used substantial generative and agentic AI assistance, including code and build support.
 
-## Compatibility
+## Install and play
+
+**You do not need to build anything from source.** Use the precompiled DLL.
+
+- **Nuclear Option Mod Manager (NOMM):** Search for **Mercator Tanker** by **Patty5 Games**, install it, and launch the game. If the listing is not available yet, install the release DLL locally in NOMM or use the manual option.
+- **Manual install:** Close the game. With BepInEx 5 installed, download `MercatorTanker.dll` from [GitHub Releases](https://github.com/Patty5-Games/MercatorTanker/releases). Place it in `BepInEx/plugins/MercatorTanker/` inside your Nuclear Option installation and launch the game. Replace an older copy rather than keeping both.
+
+Fuel transfers are enabled automatically on a fresh host or single-player installation. No configuration edit or second launch is required. All participants in a coordinated modded lobby must use the same version of the mod.
+
+### Compatibility and host controls
 
 - Nuclear Option 0.35 (the v0.5.0 flight-test target); built against the local game's managed references.
 - BepInEx 5 (build checked using 5.4.23.4). No other mod is required.
 - Single-player and coordinated modded multiplayer. Host and all participating clients must install the same mod version. Do **not** join vanilla or non-consenting servers with the mod active.
-- A guest-piloted tanker cannot dispense fuel yet ***(this feature is still under development)***. Human receivers can receive from AI and host-piloted tankers. AI aircraft cannot receive fuel.
-
-## Install and enable
-
-The preferred distribution is NOMNOM's registry, which is used by NOMM (Nuclear Option Mod Manager). Until the submission is accepted, install locally in NOMM using its file-install option, or manually:
-
-1. Close Nuclear Option. Install BepInEx 5 if it is not already installed.
-2. Copy the release asset `MercatorTanker.dll` into `BepInEx/plugins/MercatorTanker/`. Replace an older Mercator Tanker DLL rather than keeping duplicate versions in the plugins tree.
-3. Launch the game once to let BepInEx generate the configuration, then close the game.
-4. On the **host or single-player PC only**, edit `BepInEx/config/patty5.mercator.tanker.cfg` and set:
-
-   ```ini
-   [Host]
-   EnableTankerGameplay = true
-   ```
-
-5. Start the game again. The flag defaults to false. A client cannot authorize refueling by setting its own flag; fuel transfers and crash effects require the host's explicit consent. Leave the flag false to keep those effects disabled. Only install the plugin in coordinated modded sessions. ***(This is only temporary until I can work out the kinks with sync between two human players.)***
+- AI, host-piloted and guest-piloted tankers can dispense to friendly human pilots. AI aircraft cannot receive fuel. The host authorizes contact and fuel delivery and synchronizes the guest tanker's reservoir and mass.
+- The host can disable transfers and tanker crash effects by setting `[Host] EnableTankerGameplay = false` in `BepInEx/config/patty5.mercator.tanker.cfg`. A guest's configuration cannot override the host. Existing saved settings, including a previous false value, are preserved; set that value true if you want to re-enable the feature after upgrading.
 
 Uninstall by closing the game and removing the mod's folder under BepInEx/plugins (or using NOMM). Preserve the configuration separately if desired.
 
@@ -43,18 +37,9 @@ Uninstall by closing the game and removing the mod's folder under BepInEx/plugin
 
 The aircraft, mount and effect templates are obtained from the installed game at runtime. No game DLLs, ripped models, textures, audio, or other proprietary assets are distributed here.
 
-## Build from source
+## Developers only
 
-You need your own installed copy of Nuclear Option, BepInEx 5, and a Unity Hub Editor installation containing its Roslyn SDK and Mono runtime. Build scripts never modify or copy files into the game installation.
-
-From the repository root, replace the example paths with your own:
-
-```powershell
-.\Source\build.ps1 -GameRoot 'D:\SteamLibrary\steamapps\common\Nuclear Option' -UnityEditorData 'C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Data'
-.\Source\check.ps1 -GameRoot 'D:\SteamLibrary\steamapps\common\Nuclear Option' -UnityEditorData 'C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Data'
-```
-
-The output is `release/MercatorTanker.dll`. The tests check the host-authority truth table, capture and holding envelope, reservoir accounting, eligibility, reel timing, icons, and four network payload round trips. They are not a live-flight or multiplayer integration test. ***(I will be cleaning this up as well in future updates... no one should have to do all that for a mod. -_-)***
+Want to modify the source? See [BUILDING.md](BUILDING.md) for the optional one-command build and tests. Players can ignore this section.
 
 ## Source and credits
 
