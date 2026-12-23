@@ -2,6 +2,10 @@
 
 **Patty5 Games** | Nuclear Option | v0.5.2 | BepInEx 5
 
+<p align="center">
+  <img src="MercatorTanker-poster.png" alt="C-75 Mercator aerial refueling — mod required" width="640">
+</p>
+
 Mercator Tanker converts the C-75 Mercator into an aerial-refueling platform. Equip an Aerial Refueling Pod in the dorsal mount, extend a trailing hose, and refuel friendly human-piloted aircraft using an assisted drogue connection.
 
 This is an unofficial community mod, not an official Shockfront Studios product. It is MIT-licensed; its original source is available here. Development used substantial generative and agentic AI assistance, including code and build support.
